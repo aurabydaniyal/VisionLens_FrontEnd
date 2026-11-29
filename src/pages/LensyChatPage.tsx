@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera,
+  Check,
+  Copy,
   FileText,
   Menu,
   MessageSquare,
@@ -23,7 +25,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { speakText } from '../utils/tts';
 import GreenLoader from '../components/GreenLoader';
-import TextGenerateEffect from '../components/TextGenerateEffect';
+import LensyFormattedMessage, { toPlainCopyText } from '../components/LensyFormattedMessage';
 
 export interface LensyImageHandoff {
   blob: Blob;
@@ -65,6 +67,7 @@ export const LensyChatPage: React.FC<LensyChatPageProps> = ({
   const [sending, setSending] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [notice, setNotice] = useState('');
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -248,6 +251,31 @@ export const LensyChatPage: React.FC<LensyChatPageProps> = ({
       setDocuments((prev) => prev.filter((d) => d.id !== docId));
     } catch {
       // Ignore
+    }
+  };
+
+  const handleCopyMessage = async (msgId: string, rawContent: string) => {
+    const cleanText = toPlainCopyText(rawContent);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(cleanText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = cleanText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedMsgId(msgId);
+      window.setTimeout(() => {
+        setCopiedMsgId((prev) => (prev === msgId ? null : prev));
+      }, 1600);
+    } catch {
+      // Ignore clipboard permission denial silently
     }
   };
 
@@ -527,16 +555,15 @@ export const LensyChatPage: React.FC<LensyChatPageProps> = ({
                       </span>
                     )}
 
-                    {animateWords ? (
-                      <TextGenerateEffect
-                        words={msg.content}
+                    {isUser ? (
+                      <p className="whitespace-pre-line">{msg.content}</p>
+                    ) : (
+                      <LensyFormattedMessage
+                        content={msg.content}
                         dir={dir}
                         lang={outputLang}
-                        className="whitespace-pre-line"
-                        stagger={0.018}
+                        animate={animateWords}
                       />
-                    ) : (
-                      <p className="whitespace-pre-line">{msg.content}</p>
                     )}
 
                     {!isUser && (
@@ -551,14 +578,32 @@ export const LensyChatPage: React.FC<LensyChatPageProps> = ({
                             </span>
                           ))}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void speakText(msg.content, outputLang, true)}
-                          aria-label="Speak response"
-                          className="rounded-lg bg-white/5 p-1 text-zinc-400 hover:bg-emerald-500/20 hover:text-emerald-300"
-                        >
-                          <Volume2 className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyMessage(msg.id, msg.content)}
+                            aria-label="Copy response"
+                            className={`rounded-lg bg-white/5 p-1 transition ${
+                              copiedMsgId === msg.id
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'text-zinc-400 hover:bg-emerald-500/20 hover:text-emerald-300'
+                            }`}
+                          >
+                            {copiedMsgId === msg.id ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void speakText(msg.content, outputLang, true)}
+                            aria-label="Speak response"
+                            className="rounded-lg bg-white/5 p-1 text-zinc-400 transition hover:bg-emerald-500/20 hover:text-emerald-300"
+                          >
+                            <Volume2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
